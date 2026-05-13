@@ -1,0 +1,303 @@
+import { useState, useEffect } from 'react';
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { onAuthStateChanged, User } from 'firebase/auth';
+import { doc, getDoc, setDoc, serverTimestamp } from 'firebase/firestore';
+import { auth, signOut, signInWithGoogle, db } from './lib/firebase';
+import { AnimatePresence, motion } from 'motion/react';
+import { 
+  BarChart3, 
+  FileText, 
+  Award, 
+  Plus, 
+  ShieldAlert, 
+  LogOut, 
+  Menu, 
+  User as UserIcon,
+  Search,
+  CheckCircle,
+  ShieldCheck
+} from 'lucide-react';
+
+// Components
+import Dashboard from './components/Dashboard';
+import ReportForm from './components/ReportForm';
+import RecommendationForm from './components/RecommendationForm';
+import CategoryView from './components/CategoryView';
+import { CATEGORIES, USER_ROLES, UserRole } from './constants';
+
+interface UserProfile {
+  uid: string;
+  role: UserRole;
+  displayName: string;
+  email: string;
+}
+
+const Sidebar = ({ isOpen, setIsOpen, profile }: { isOpen: boolean, setIsOpen: (v: boolean) => void, profile: UserProfile | null }) => {
+  return (
+    <>
+      <AnimatePresence>
+        {isOpen && (
+          <motion.div 
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setIsOpen(false)}
+            className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-40 lg:hidden"
+          />
+        )}
+      </AnimatePresence>
+
+      <motion.nav
+        initial={false}
+        animate={{ x: isOpen ? 0 : -300 }}
+        className="fixed top-0 left-0 bottom-0 w-64 bg-slate-900 text-white z-50 lg:translate-x-0 lg:static lg:flex flex-col justify-between py-8 px-6 overflow-y-auto"
+      >
+        <div>
+          <div className="mb-10">
+            <h1 className="text-2xl font-black leading-none tracking-tighter">
+              BLUE AIR<br />
+              <span className="text-blue-400 text-[10px] tracking-[0.3em] font-light uppercase">SMS Portal</span>
+            </h1>
+            {profile && (
+              <div className="mt-4 flex items-center">
+                <div className={`px-2 py-0.5 rounded text-[8px] font-bold uppercase tracking-widest ${USER_ROLES[profile.role].color} bg-white/10`}>
+                  {USER_ROLES[profile.role].name}
+                </div>
+              </div>
+            )}
+          </div>
+          
+          <ul className="space-y-4 text-[10px] font-bold tracking-widest uppercase">
+            <li>
+              <a href="/" className="text-blue-400 border-l-2 border-blue-400 pl-3 block transition-colors">Overview</a>
+            </li>
+            
+            {CATEGORIES.map((cat) => (
+              <li key={cat.id}>
+                <a 
+                  href={`/category/${cat.id}`}
+                  className="pl-3 block opacity-60 hover:opacity-100 hover:text-blue-400 transition-all"
+                >
+                  {cat.name} ({cat.id.substring(0, 5)})
+                </a>
+              </li>
+            ))}
+          </ul>
+
+          <div className="mt-10 pt-8 border-t border-slate-800 space-y-4">
+            <a href="/report" className="flex items-center text-[10px] font-bold tracking-widest uppercase text-slate-400 hover:text-white transition-colors">
+              <Plus className="w-3 h-3 mr-2" />
+              위해요인 신고
+            </a>
+            <a href="/recommend" className="flex items-center text-[10px] font-bold tracking-widest uppercase text-slate-400 hover:text-white transition-colors">
+              <Award className="w-3 h-3 mr-2" />
+              모범직원 추천
+            </a>
+          </div>
+        </div>
+
+        <div className="border-t border-slate-700 pt-6">
+          <p className="text-[9px] opacity-40 leading-relaxed font-mono uppercase tracking-tighter">
+            Fleet: 8 Helicopters<br />
+            Staff: 80 Pros<br />
+            Mission: Fire & Transport
+          </p>
+        </div>
+      </motion.nav>
+    </>
+  );
+};
+
+const Header = ({ user, profile, setSidebarOpen }: { user: User, profile: UserProfile | null, setSidebarOpen: (v: boolean) => void }) => {
+  return (
+    <header className="border-b border-slate-900 flex flex-col md:flex-row bg-white sticky top-0 z-30">
+      <div className="flex-1 p-4 md:p-8 border-b md:border-b-0 md:border-r border-slate-200 flex flex-col justify-center">
+        <div className="flex items-center justify-between mb-2">
+          <button 
+            onClick={() => setSidebarOpen(true)}
+            className="lg:hidden p-2 -ml-2 text-slate-500 hover:bg-slate-100 rounded-lg"
+          >
+            <Menu className="w-5 h-5 md:w-6 md:h-6" />
+          </button>
+          <p className="md:hidden text-[9px] uppercase tracking-[0.2em] text-slate-400 font-bold">PREDICTIVE SAFETY</p>
+        </div>
+        <div className="hidden md:block">
+          <p className="text-[10px] uppercase tracking-[0.3em] text-slate-400 font-bold mb-2">AI-POWERED PREDICTIVE SAFETY</p>
+        </div>
+        <h2 className="text-xl md:text-4xl font-serif italic text-slate-800 leading-tight">Blue Air SMS Portal</h2>
+      </div>
+
+      <div className="flex">
+        <div className="flex-1 md:w-48 px-4 py-3 md:p-8 bg-blue-600 text-white flex flex-col justify-center">
+          <p className="text-[9px] md:text-[10px] uppercase font-bold tracking-wider opacity-80">Reports</p>
+          <p className="text-xl md:text-5xl font-black font-display leading-none">80</p>
+        </div>
+        <div className="flex-1 md:w-48 px-4 py-3 md:p-8 bg-slate-100 text-slate-900 border-l border-slate-200 flex flex-col justify-center">
+          <div className="flex items-center justify-between mb-1 md:mb-2">
+            <p className="text-[9px] md:text-[10px] uppercase font-bold tracking-wider opacity-60">Session</p>
+            <button onClick={() => signOut()} className="text-slate-400 hover:text-red-600 transition-colors">
+              <LogOut className="w-3 h-3 md:w-4 md:h-4" />
+            </button>
+          </div>
+          <div className="flex items-center">
+            <div className="w-5 h-5 md:w-6 md:h-6 rounded-full bg-slate-900 text-white text-[8px] md:text-[10px] flex items-center justify-center font-bold mr-2">
+              {user.displayName?.[0] || 'U'}
+            </div>
+            <div className="min-w-0">
+              <span className="text-[9px] md:text-[10px] font-bold uppercase tracking-tight truncate block max-w-[80px] md:max-w-none">{user.displayName}</span>
+              {profile && (
+                <span className={`text-[7px] font-bold uppercase tracking-widest ${USER_ROLES[profile.role].color}`}>
+                  {USER_ROLES[profile.role].name}
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    </header>
+  );
+};
+
+const LoginPage = () => {
+  return (
+    <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6 bg-[radial-gradient(ellipse_at_top_right,_var(--tw-gradient-stops))] from-blue-100 via-slate-50 to-emerald-50">
+      <motion.div 
+        initial={{ opacity: 0, y: 20 }}
+        animate={{ opacity: 1, y: 0 }}
+        className="w-full max-w-md bg-white rounded-3xl shadow-2xl shadow-blue-500/10 p-8 border border-slate-100"
+      >
+        <div className="text-center mb-8">
+          <div className="w-16 h-16 bg-blue-600 rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-lg shadow-blue-600/30">
+            <ShieldAlert className="w-10 h-10 text-white" />
+          </div>
+          <h1 className="text-2xl font-display font-bold text-slate-900 mb-2">Blue Air SMS Portal</h1>
+          <p className="text-slate-500 text-sm">항공안전관리시스템에 로그인하여<br />안전한 비행 환경을 함께 만들어주세요.</p>
+        </div>
+
+        <button 
+          onClick={signInWithGoogle}
+          className="w-full py-4 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-2xl flex items-center justify-center transition-all shadow-xl shadow-slate-900/10 active:scale-[0.98]"
+        >
+          <img src="https://www.gstatic.com/firebasejs/ui/2.0.0/images/layout/google.svg" className="w-6 h-6 mr-3" alt="Google" />
+          Google 계정으로 로그인
+        </button>
+
+        <div className="mt-8 pt-8 border-t border-slate-100 grid grid-cols-2 gap-4">
+          <div className="text-center">
+            <div className="text-2xl font-bold text-slate-900">8대</div>
+            <div className="text-[10px] uppercase tracking-tighter text-slate-400">운용 항공기</div>
+          </div>
+          <div className="text-center">
+            <div className="text-2xl font-bold text-slate-900">80명</div>
+            <div className="text-[10px] uppercase tracking-tighter text-slate-400">전문화된 인력</div>
+          </div>
+        </div>
+      </motion.div>
+    </div>
+  );
+};
+
+export default function App() {
+  const [user, setUser] = useState<User | null>(null);
+  const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+
+  useEffect(() => {
+    return onAuthStateChanged(auth, async (u) => {
+      setUser(u);
+      if (u) {
+        // Sync user profile
+        const profileRef = doc(db, 'user_profiles', u.uid);
+        const profileSnap = await getDoc(profileRef);
+        
+        if (!profileSnap.exists()) {
+          // Create default profile for new user
+          // For demo purposes: first user to log in might want to be manager, 
+          // but strictly following instructions we default to EMPLOYEE.
+          // In a real app, management would assign roles.
+          const newProfile = {
+            uid: u.uid,
+            email: u.email || '',
+            displayName: u.displayName || 'Unnamed Staff',
+            role: 'EMPLOYEE' as UserRole,
+            department: 'Unassigned',
+            createdAt: serverTimestamp()
+          };
+          await setDoc(profileRef, newProfile);
+          setProfile({
+            uid: u.uid,
+            displayName: u.displayName || '',
+            email: u.email || '',
+            role: 'EMPLOYEE'
+          });
+        } else {
+          setProfile(profileSnap.data() as UserProfile);
+        }
+      } else {
+        setProfile(null);
+      }
+      setLoading(false);
+    });
+  }, []);
+
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-50">
+        <motion.div 
+          animate={{ scale: [1, 1.1, 1], rotate: [0, 90, 180, 270, 360] }}
+          transition={{ duration: 2, repeat: Infinity }}
+          className="w-12 h-12 border-4 border-blue-600 border-t-transparent rounded-full"
+        />
+      </div>
+    );
+  }
+
+  if (!user) return <LoginPage />;
+
+  return (
+    <BrowserRouter>
+      <div className="flex min-h-screen bg-slate-50">
+        <Sidebar profile={profile} isOpen={sidebarOpen} setIsOpen={setSidebarOpen} />
+        
+        <div className="flex-1 flex flex-col min-w-0 h-screen overflow-hidden">
+          <Header profile={profile} user={user} setSidebarOpen={setSidebarOpen} />
+          
+          <main className="flex-1 overflow-y-auto p-4 md:p-8">
+            <div className="max-w-7xl mx-auto">
+              {/* Role Switcher for Demo Purposes */}
+              <div className="mb-4 flex space-x-2">
+                <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 flex items-center">
+                  <ShieldCheck className="w-3 h-3 mr-1" /> Profile Simulator:
+                </p>
+                {Object.values(USER_ROLES).map(role => (
+                  <button
+                    key={role.id}
+                    onClick={async () => {
+                      if (user) {
+                        const profileRef = doc(db, 'user_profiles', user.uid);
+                        await setDoc(profileRef, { role: role.id }, { merge: true });
+                        setProfile(prev => prev ? { ...prev, role: role.id as UserRole } : null);
+                      }
+                    }}
+                    className={`px-3 py-1 text-[8px] font-bold uppercase tracking-widest border border-slate-200 hover:bg-slate-100 transition-all ${profile?.role === role.id ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-600'}`}
+                  >
+                    {role.name}
+                  </button>
+                ))}
+              </div>
+
+              <Routes>
+                <Route path="/" element={<Dashboard profile={profile} />} />
+                <Route path="/report" element={<ReportForm user={user} />} />
+                <Route path="/recommend" element={<RecommendationForm user={user} />} />
+                <Route path="/category/:id" element={<CategoryView profile={profile} />} />
+                <Route path="*" element={<Navigate to="/" />} />
+              </Routes>
+            </div>
+          </main>
+        </div>
+      </div>
+    </BrowserRouter>
+  );
+}
